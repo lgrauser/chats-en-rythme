@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Les chats en rythme</title>
+<meta name="claude:search" content="Jeu de rythme en français, sur écran tactile ou au clavier. Quatre chats attendent sur un toit au coucher du soleil : on tape sur le bon chat quand le poisson arrive dans son cercle. Cinq morceaux inclus, ou sa propre musique chargée depuis un fichier audio. Trois niveaux, score, combo et étoiles. Style Guitar Hero, piano tiles, jeu musical.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap">
+<style>
+:root{color-scheme:light;--ink:#3a1028;--paper:#fff;--soft:#fde3e6;--go:#ffd23f;--rose:#d42a5b}
+*{box-sizing:border-box;min-width:0}
+html,body,#root{height:100%}
+body{margin:0;background:#8f2a4c;color:var(--ink);font:500 16px/1.4 "Baloo 2",ui-rounded,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+h1,h2,p{margin:0}
+h1{font-size:clamp(32px,8vw,44px);line-height:1.05;font-weight:800}
+h2{font-size:32px;line-height:1.05;font-weight:800}
+button{font:inherit;color:inherit;border:0;cursor:pointer;min-height:44px;border-radius:14px;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--rose);outline-offset:2px}
+.veil{position:fixed;inset:0;display:grid;justify-items:center;align-items:center;padding:16px;overflow-y:auto}
+.menu{align-items:start;padding-top:max(16px,5vh)}
+.panel{width:min(480px,100%);background:var(--paper);border-radius:28px;padding:22px 20px;box-shadow:0 8px 0 #3a1028;display:grid;gap:14px}
+.songs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.songs button{background:var(--soft);padding:9px 12px;text-align:left;line-height:1.2;font-weight:700}
+.own small,.songs small{display:block;font-size:13px;font-weight:500;margin-top:3px}
+.songs button:first-child{grid-column:1/-1}
+.own{grid-column:1/-1;position:relative;display:block;margin:0;background:var(--soft);border-radius:14px;padding:9px 12px;line-height:1.2;font-weight:700;cursor:pointer;overflow-wrap:anywhere}
+.own input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.own:focus-within{outline:3px solid var(--rose);outline-offset:2px}
+.own.on{background:var(--ink);color:#fff}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);background:var(--soft);border-radius:14px}
+.seg button{background:none;font-weight:700}
+.songs [aria-pressed=true],.seg [aria-pressed=true]{background:var(--ink);color:#fff}
+.go{background:var(--go);color:var(--ink);font-size:22px;font-weight:800;min-height:56px;box-shadow:0 5px 0 #c9971a}
+.go:active{transform:translateY(4px);box-shadow:0 1px 0 #c9971a}
+.alt{background:var(--soft);font-weight:700;padding:0 14px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center;gap:8px}
+summary::before{content:"";border:6px solid transparent;border-left-color:var(--ink);border-right:0}
+details[open] summary::before{transform:rotate(90deg)}
+label{display:grid;gap:2px;margin-bottom:10px}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--rose)}
+.note{font-size:14px}
+.hud{position:fixed;top:14px;left:max(12px,calc(50% - 320px));right:max(12px,calc(50% - 320px));display:flex;justify-content:space-between;align-items:flex-start;color:#fff;pointer-events:none;font-variant-numeric:tabular-nums}
+.hud b{display:block;font-size:30px;line-height:1;font-weight:800}
+.hud button{pointer-events:auto;background:var(--paper);color:var(--ink);font-weight:700;padding:0 16px}
+.combo{text-align:center}
+.count{position:fixed;inset:0;display:grid;place-items:center;font-size:130px;font-weight:800;color:#fff;pointer-events:none}
+.stars{display:flex;justify-content:center;gap:6px}
+.stars svg{width:68px;height:68px}
+.end{text-align:center}
+.score{font-size:52px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.tally{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;font-size:14px}
+.tally b{display:block;font-size:24px;line-height:1.1}
+.wait{color:#fff;padding:32px 20px;text-align:center}
+</style>
+</head>
+<body>
+<div id="root"><div class="wait"><h1>Les chats en rythme</h1><p id="wait">Les chats arrivent…</p></div></div>
+
+<script src="lib/react.production.min.js"></script>
+<script src="lib/react-dom.production.min.js"></script>
+<script src="lib/htm.umd.js"></script>
+<script>
+if (!window.React || !window.ReactDOM || !window.htm)
+  document.getElementById('wait').textContent = "Le jeu n'a pas pu se charger. Vérifie ta connexion, puis recharge la page.";
+
+/* ---------- Morceaux (airs du domaine public, et « Miaou disco », original) ----------
+   Mélodie : « note:durée » en temps ; « , » = une octave plus bas ; durée 1 par défaut.
+   Accords : un par demi-mesure (2 temps). */
+const FJ = 'C D E C C D E C E F G:2 E F G:2 G:.5 A:.5 G:.5 F:.5 E C G:.5 A:.5 G:.5 F:.5 E C C G, C:2 C G, C:2 ';
+const CL = 'C C C D E:2 D:2 C E D D C:4 ';
+const OD = 'E E F G G F E D C C D E ';
+const VV = 'E E E:2 E E E:2 E G C:1.5 D:.5 E:4 F F F:1.5 F:.5 F E E E:.5 E:.5 ';
+const MD = 'A, C:.5 E:.5 D C C:.5 A,:.5 C D:2 E:.5 E:.5 G E:.5 D:.5 C D:1.5 B,:.5 D:2 A,:.5 C:.5 E:.5 C:.5 A E F:.5 E:.5 D:.5 C:.5 F A G:.5 E:.5 G E:.5 D:.5 C D B,:.5 D:.5 G:2 ';
+const C8 = 'C C C C C C C C ';
+const SONGS = [
+  { id: 'disco', name: 'Miaou disco', bpm: 124, club: true, mel: MD + MD, ch: 'Am Am F F C C G G '.repeat(4) },
+  { id: 'jacques', name: 'Frère Jacques', bpm: 108, mel: FJ + FJ, ch: C8 + C8 + C8 + C8 },
+  { id: 'clair', name: 'Au clair de la lune', bpm: 104, mel: CL + CL + 'D D D D A,:2 A,:2 D C B, A, G,:4 ' + CL,
+    ch: 'C C C G C G C C C C C G C G C C G G Dm Dm G G G G C C C G C G C C' },
+  { id: 'joie', name: 'Ode à la joie', bpm: 120,
+    mel: OD + 'E:1.5 D:.5 D:2 ' + OD + 'D:1.5 C:.5 C:2 D D E C D E:.5 F:.5 E C D E:.5 F:.5 E D C D G,:2 ' + OD + 'D:1.5 C:.5 C:2',
+    ch: 'C C G G C C C G C C G G C C G C G C G C G G C G C C G G C C G C' },
+  { id: 'vent', name: 'Vive le vent', bpm: 138, mel: VV + 'E D D E D:2 G:2 ' + VV + 'G G F D C:4',
+    ch: C8 + 'F F C C G G G G ' + C8 + 'F F C C G G C C' },
+];
+const LEVELS = {
+  facile: { name: 'Facile', gap: .62, tempo: .85, win: 1.35 },
+  normal: { name: 'Normal', gap: .36, tempo: 1, win: 1 },
+  difficile: { name: 'Difficile', gap: .19, tempo: 1.18, win: .85 },
+};
+const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }, DEG = 'CDEFGAB';
+const CHORD = { C: [0, 4, 7], F: [5, 9, 12], G: [7, 11, 14], Dm: [2, 5, 9], Am: [9, 12, 16] };
+const KEYS = { KeyD: 0, KeyF: 1, KeyJ: 2, KeyK: 3 };
+const WIN = [.055, .1, .15], WORD = ['Parfait', 'Bien', 'Limite', 'Raté'], PTS = [100, 60, 30, 0];
+const LEAD = 4; // temps de décompte
+
+/* ---------- Musique du joueur : repérage des attaques ----------
+   On mesure la montée d'énergie dans trois bandes (graves, milieu, aigus) toutes les ~12 ms ;
+   chaque pic net devient un poisson possible, le niveau décide combien on en garde. */
+function findHits(buf) {
+  const sr = buf.sampleRate, hop = Math.round(sr * .0116), n = Math.floor(buf.length / hop);
+  const chans = [...Array(buf.numberOfChannels)].map((_, i) => buf.getChannelData(i)).slice(0, 2);
+  const a = 1 - Math.exp(-6.283 * 160 / sr), b = 1 - Math.exp(-6.283 * 2500 / sr);
+  const E = [0, 1, 2].map(() => new Float32Array(n)); let lo = 0, mi = 0;
+  for (let i = 0, p = 0; i < n; i++) {
+    let e0 = 0, e1 = 0, e2 = 0;
+    for (let k = 0; k < hop; k++, p++) {
+      let x = chans[0][p]; if (chans[1]) x = (x + chans[1][p]) / 2;
+      lo += a * (x - lo); mi += b * (x - mi);
+      const m = mi - lo, h = x - mi; e0 += lo * lo; e1 += m * m; e2 += h * h;
+    }
+    E[0][i] = Math.log1p(60 * Math.sqrt(e0 / hop)); E[1][i] = Math.log1p(60 * Math.sqrt(e1 / hop)); E[2][i] = Math.log1p(60 * Math.sqrt(e2 / hop));
+  }
+  const up = (e, i) => Math.max(0, e[i] - e[Math.max(0, i - 2)]), flux = new Float32Array(n), sum = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) { flux[i] = 1.4 * up(E[0], i) + up(E[1], i) + .7 * up(E[2], i); sum[i + 1] = sum[i] + flux[i]; }
+  const all = sum[n] / n, w = 45, hits = [];
+  for (let i = 1; i < n; i++) {
+    const l = Math.max(0, i - w), h = Math.min(n, i + w), mean = (sum[h] - sum[l]) / (h - l);
+    if (flux[i] < mean * 1.5 + all * .4) continue;
+    let top = true; for (let k = Math.max(0, i - 4); k <= Math.min(n - 1, i + 4); k++) if (flux[k] > flux[i] || (flux[k] === flux[i] && k < i)) top = false;
+    if (top) hits.push({ t: i * hop / sr, s: flux[i], tone: (up(E[1], i) + 2 * up(E[2], i)) / (flux[i] + 1e-6) });
+  }
+  return hits;
+}
+function chartFromFile(song, level) {
+  const gap = LEVELS[level].gap, lead = 2.5, kept = [];
+  const near = t => { let l = 0, h = kept.length; while (l < h) { const m = l + h >> 1; if (kept[m].t < t) l = m + 1; else h = m; } return l; };
+  for (const h of [...song.hits].sort((a, b) => b.s - a.s)) { // les plus fortes d'abord
+    const i = near(h.t);
+    if ((kept[i] && kept[i].t - h.t < gap) || (i && h.t - kept[i - 1].t < gap)) continue;
+    kept.splice(i, 0, h);
+  }
+  const tones = kept.map(h => h.tone).sort((a, b) => a - b), notes = []; let last = -1, same = 0;
+  kept.forEach((h, i) => {
+    let lane = Math.min(3, Math.floor(tones.indexOf(h.tone) / kept.length * 4));
+    if (lane === last && ++same > 1) lane = (lane + 1 + i % 3) % 4;
+    if (lane !== last) same = 0;
+    last = lane; notes.push({ t: h.t + lead, lane });
+    if (level === 'difficile' && i % 8 === 0) notes.push({ t: h.t + lead, lane: (lane + 2) % 4 });
+  });
+  return { notes, back: [{ t: lead, k: 'file', midi: song.buf }], spb: 0, end: song.buf.duration + lead + .4 };
+}
+
+function buildChart(song, level) {
+  if (song.buf) return chartFromFile(song, level);
+  const L = LEVELS[level], spb = 60 / (song.bpm * L.tempo), notes = [], back = [];
+  let beat = 0;
+  for (const tok of song.mel.trim().split(/\s+/)) {
+    const [n, d = 1] = tok.split(':'), dur = +d, low = n.includes(',');
+    const midi = 72 + SEMI[n[0]] - (low ? 12 : 0);
+    const lane = (DEG.indexOf(n[0]) - (low ? 7 : 0) + 8) % 4;
+    const t = (beat + LEAD) * spb;
+    if (level === 'facile' && beat % 1) back.push({ t, k: 'mel', midi });
+    else notes.push({ t, lane, midi });
+    if (level === 'difficile') {
+      if (beat % 8 === 0) notes.push({ t, lane: (lane + 2) % 4, midi: midi - 12 });
+      for (let i = 1; i < dur && dur >= 2; i++) notes.push({ t: t + i * spb, lane: (lane + i) % 4, midi: midi + [0, -5, 0, 7][i % 4] });
+    }
+    beat += dur;
+  }
+  for (let i = 0; i < LEAD; i++) back.push({ t: i * spb, k: 'click', midi: i ? 84 : 91 });
+  song.ch.trim().split(/\s+/).forEach((c, i) => {
+    const t = (i * 2 + LEAD) * spb, m = CHORD[c];
+    back.push({ t, k: 'bass', midi: 36 + (i % 2 ? m[2] - 12 : m[0]) }, { t, k: 'kick' }, { t: t + spb, k: 'snare' });
+    if (song.club) { back.push({ t: t + spb, k: 'kick' }); for (const h of [.5, 1.5]) back.push({ t: t + h * spb, k: 'synth', midi: 36 + m[0] }); }
+    for (const x of m) back.push({ t: t + spb, k: 'pad', midi: 60 + x });
+    for (let h = 0; h < 4; h++) back.push({ t: t + h * spb / 2, k: 'hat' });
+  });
+  const by = (a, b) => a.t - b.t;
+  return { notes: notes.sort(by), back: back.sort(by), spb, end: (beat + LEAD) * spb + .8 };
+}
+
+/* ---------- Son : tout est synthétisé ---------- */
+const audio = {
+  ctx: null, bus: null, noise: null, volume: .8,
+  init() {
+    if (!this.ctx) {
+      const c = this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+      this.out = c.createDynamicsCompressor(); this.out.connect(c.destination);
+      this.noise = c.createBuffer(1, c.sampleRate / 4, c.sampleRate);
+      const d = this.noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+  },
+  /* iPhone et iPad : le bouton silencieux coupe Web Audio, sauf si la page est en « lecture multimédia ».
+     On le demande au navigateur et, pour les versions qui l'ignorent, on lit en boucle un son muet. */
+  unmute() {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+    const ua = navigator.userAgent; // un iPad récent se présente comme un Mac tactile
+    if (!/iPhone|iPad|iPod/.test(ua) && !(/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return;
+    if (!this.mute) {
+      const n = 8000, v = new DataView(new ArrayBuffer(44 + n)), str = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+      str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); str(36, 'data'); v.setUint32(40, n, true);
+      for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+      this.mute = new Audio(URL.createObjectURL(new Blob([v], { type: 'audio/wav' }))); this.mute.loop = true; this.mute.setAttribute('playsinline', '');
+    }
+    this.mute.play().catch(() => {});
+  },
+  async test() { await this.open(); this.play('cat', 76); this.play('cat', 79, this.ctx.currentTime + .45); setTimeout(() => { if (game.state === 'idle') this.mute?.pause(); }, 1500); },
+  open() {
+    this.unmute(); this.init(); this.close();
+    this.bus = this.ctx.createGain(); this.bus.gain.value = this.volume; this.bus.connect(this.out);
+    return this.ctx.resume();
+  },
+  close() { if (this.src) { this.src.stop(); this.src = null; } if (this.bus) { this.bus.disconnect(); this.bus = null; } },
+  setVolume(v) { this.volume = v; if (this.bus) this.bus.gain.value = v; },
+  env(t, peak, len) {
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + .006); g.gain.exponentialRampToValueAtTime(.0001, t + len);
+    g.connect(this.bus); return g;
+  },
+  tone(type, f0, f1, bend, t, peak, len) {
+    const o = this.ctx.createOscillator(); o.type = type;
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + bend);
+    o.connect(this.env(t, peak, len)); o.start(t); o.stop(t + len + .02);
+  },
+  hiss(t, peak, len, freq) {
+    const s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter();
+    s.buffer = this.noise; f.type = 'highpass'; f.frequency.value = freq;
+    s.connect(f); f.connect(this.env(t, peak, len)); s.start(t); s.stop(t + len);
+  },
+  meow(f, t) { // une voyelle qui s'ouvre puis se referme : « mi-a-ou »
+    const o = this.ctx.createOscillator(), v = this.ctx.createBiquadFilter(); o.type = 'sawtooth'; v.type = 'bandpass'; v.Q.value = 2.2;
+    o.frequency.setValueAtTime(f * .88, t); o.frequency.exponentialRampToValueAtTime(f, t + .04); o.frequency.setValueAtTime(f, t + .22); o.frequency.exponentialRampToValueAtTime(f * .9, t + .38);
+    v.frequency.setValueAtTime(700, t); v.frequency.exponentialRampToValueAtTime(1900, t + .09); v.frequency.exponentialRampToValueAtTime(600, t + .36);
+    o.connect(v); v.connect(this.env(t, .42, .4)); o.start(t); o.stop(t + .42);
+    this.tone('triangle', f, f, .01, t, .22, .4);
+  },
+  play(k, midi, when) {
+    if (!this.bus) return;
+    const t = Math.max(when || 0, this.ctx.currentTime), f = 440 * 2 ** ((midi - 69) / 12);
+    if (k === 'file') { const s = this.src = this.ctx.createBufferSource(); s.buffer = midi; s.connect(this.bus); s.start(t); }
+    else if (k === 'cat') this.meow(f, t);
+    else if (k === 'paw') { this.tone('sine', 900, 500, .05, t, .16, .08); this.hiss(t, .07, .05, 3000); }
+    else if (k === 'synth') this.tone('sawtooth', f, f, .01, t, .1, .16);
+    else if (k === 'mel') this.tone('triangle', f, f, .01, t, .16, .35);
+    else if (k === 'click') this.tone('sine', f, f, .01, t, .3, .12);
+    else if (k === 'bass') this.tone('triangle', f, f, .01, t, .38, .5);
+    else if (k === 'pad') this.tone('sine', f, f, .01, t, .07, .32);
+    else if (k === 'kick') this.tone('sine', 130, 45, .1, t, .5, .2);
+    else if (k === 'snare') this.hiss(t, .13, .12, 1500);
+    else if (k === 'hat') this.hiss(t, .035, .04, 7000);
+    else if (k === 'splash') this.hiss(t, .05, .09, 900);
+  },
+};
+
+/* ---------- Moteur : temps, jugement, dessin ---------- */
+const CATS = [['#ff9838', '#d4661a'], ['#ffe9b8', '#d9b06d'], ['#8fb8e0', '#5a84b3'], ['#ff9ecb', '#d9689c']];
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const hasKeys = matchMedia('(hover: hover) and (pointer: fine)');
+
+class Game {
+  constructor() {
+    this.state = 'idle'; this.time = 0; this.stamp = 0; this.notes = []; this.drops = []; this.words = [];
+    this.cats = CATS.map(() => ({ paw: 0, sad: 0, joy: 0 }));
+    this.onHud = this.onEnd = () => {};
+  }
+  attach(cv) {
+    this.cv = cv; this.g = cv.getContext('2d');
+    const ro = new ResizeObserver(() => this.resize()); ro.observe(cv); this.resize();
+    let id; const loop = now => { id = requestAnimationFrame(loop); this.frame(now); }; id = requestAnimationFrame(loop);
+    return () => { ro.disconnect(); cancelAnimationFrame(id); };
+  }
+  resize() {
+    const dpr = Math.min(devicePixelRatio || 1, 2), W = this.W = this.cv.clientWidth, H = this.H = this.cv.clientHeight;
+    if (!W || !H) return;
+    this.cv.width = W * dpr; this.cv.height = H * dpr; this.dpr = dpr;
+    const fw = Math.min(W, 640); this.lw = fw / 4; this.x0 = (W - fw) / 2;
+    this.R = Math.min(this.lw * .41, 60, H * .085);
+    this.cy = H - this.R * 1.3 - 6; this.hitY = this.cy - this.R * 2.3;
+    this.paintRoof();
+  }
+  laneX(i) { return this.x0 + this.lw * (i + .5); }
+
+  async start(song, level, prefs) {
+    const chart = buildChart(song, level);
+    Object.assign(this, chart, { level, prefs, next: 0, score: 0, combo: 0, best: 0, tally: [0, 0, 0, 0], deltas: [], drops: [], words: [], time: -.3 });
+    this.win = WIN.map(w => w * LEVELS[level].win);
+    this.state = 'loading'; this.hud();
+    await audio.open();
+    if (this.state !== 'loading') return;
+    this.t0 = audio.ctx.currentTime + .3; this.state = 'play';
+  }
+  pause() { if (this.state === 'play') { this.state = 'pause'; audio.ctx.suspend(); audio.mute?.pause(); return true; } }
+  resume() { if (this.state === 'pause') { this.state = 'play'; audio.unmute(); audio.ctx.resume(); } }
+  stop() { this.state = 'idle'; this.notes = []; audio.close(); audio.mute?.pause(); }
+  hud() { this.onHud({ score: this.score, combo: this.combo, mult: this.mult() }); }
+  mult() { return Math.min(4, 1 + Math.floor(this.combo / 10)); }
+
+  judge(note, j) {
+    note.done = j < 3 ? 'hit' : 'miss'; this.tally[j]++;
+    const f = this.cats[note.lane];
+    if (j < 3) { this.combo++; this.best = Math.max(this.best, this.combo); this.score += PTS[j] * this.mult(); f.joy = 1; f.sad = 0; }
+    else { this.combo = 0; f.sad = 1; }
+    this.words = this.words.filter(w => w.lane !== note.lane); this.words.push({ lane: note.lane, j, life: 1 });
+    this.hud();
+  }
+  tap(lane, stamp) {
+    this.cats[lane].paw = 1;
+    if (this.state !== 'play') return;
+    if (audio.ctx.state !== 'running') audio.ctx.resume();
+    // instant réel de l'appui, plus précis que celui de la dernière image
+    const t = this.time + Math.max(-.05, Math.min(.05, (stamp - this.stamp) / 1000));
+    const lim = this.win[2]; let pick = null;
+    for (const n of this.notes) {
+      if (n.t > t + lim) break;
+      if (!n.done && n.lane === lane && n.t >= t - lim) { pick = n; break; }
+    }
+    if (!pick) {
+      audio.play('splash', 60);
+      if (this.level !== 'facile' && this.combo && t > (this.notes[0]?.t ?? 0)) { this.combo = 0; this.hud(); }
+      return;
+    }
+    const d = t - pick.t, a = Math.abs(d);
+    audio.play(pick.midi ? 'cat' : 'paw', pick.midi); this.deltas.push(d);
+    this.judge(pick, a <= this.win[0] ? 0 : a <= this.win[1] ? 1 : 2);
+    if (!calm.matches) for (let i = 0; i < 9; i++) {
+      const an = Math.random() * 6.3, v = 60 + Math.random() * 130;
+      this.drops.push({ x: this.laneX(lane), y: this.hitY, vx: Math.cos(an) * v, vy: Math.sin(an) * v - 60, life: 1, c: CATS[lane][0] });
+    }
+  }
+  frame(now) {
+    const dt = Math.min(.1, (now - this.stamp) / 1000); this.stamp = now;
+    if (this.state === 'play') {
+      const c = audio.ctx, raw = c.currentTime - this.t0 - (c.outputLatency || 0) - this.prefs.offset / 1000;
+      if (c.state === 'running') this.time += dt;
+      const gap = raw - this.time; this.time += Math.abs(gap) > .06 ? gap : gap * .08; // suit l'horloge audio sans saccade
+      while (this.next < this.back.length && this.back[this.next].t < c.currentTime - this.t0 + .15) {
+        const e = this.back[this.next++]; audio.play(e.k, e.midi, this.t0 + e.t);
+      }
+      for (const n of this.notes) { if (n.t > this.time) break; if (!n.done && this.time - n.t > this.win[2]) this.judge(n, 3); }
+      if (this.time > this.end) this.finish();
+    }
+    if (this.W && this.H) this.draw(now / 1000, dt);
+  }
+  finish() {
+    const [p, b, o] = this.tally, total = this.notes.length, acc = (p + b * .7 + o * .4) / total;
+    const avg = this.deltas.length ? this.deltas.reduce((a, x) => a + x, 0) / this.deltas.length : 0;
+    const r = { score: this.score, best: this.best, tally: this.tally, total, acc, lag: Math.round(avg * 1000), heard: this.deltas.length,
+      stars: acc >= .92 ? 3 : acc >= .75 ? 2 : acc >= .5 ? 1 : 0 };
+    this.stop(); this.onEnd(r);
+  }
+
+  /* décor fixe, peint une seule fois par taille d'écran */
+  paintRoof() {
+    const c = this.scene = document.createElement('canvas'); c.width = this.cv.width; c.height = this.cv.height;
+    const g = c.getContext('2d'), { W, H } = this; g.scale(this.dpr, this.dpr);
+    let s = 7; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
+    const sky = g.createLinearGradient(0, 0, 0, H * .8); sky.addColorStop(0, '#8f2358'); sky.addColorStop(.5, '#e2536a'); sky.addColorStop(1, '#ffae7a');
+    g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    const disc = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+    const sr = Math.min(W * .3, H * .24), sx = W * .5, sy = H * .47; disc(sx, sy, sr * 1.3, '#ffd9891f'); disc(sx, sy, sr, '#ffd07f');
+    for (const [x, y, k] of [[.08, .17, 1], [.8, .1, .8], [.93, .33, 1.1], [.2, .4, .7]]) { // nuages
+      g.fillStyle = '#ffd3c42e'; g.beginPath(); g.roundRect(W * x - 90 * k, H * y, 180 * k, 22 * k, 11 * k); g.roundRect(W * x - 40 * k, H * y - 16 * k, 100 * k, 30 * k, 15 * k); g.fill();
+    }
+    const roofs = (base, h, c, side, lit) => { // toits : murs, pente, cheminées, fenêtres
+      for (let x = -20 - rnd() * 40; x < W + 20;) {
+        const w = 70 + rnd() * 70, t = base - rnd() * h, p = 24 + rnd() * 22;
+        g.fillStyle = c; g.fillRect(x, t, w + 1, H - t); g.beginPath(); g.moveTo(x - 6, t); g.lineTo(x + w * .2, t - p); g.lineTo(x + w * .8, t - p); g.lineTo(x + w + 6, t); g.fill();
+        g.fillRect(x + w * .62, t - p - 16, 14, 22);
+        g.fillStyle = side; g.beginPath(); g.moveTo(x + w * .8, t - p); g.lineTo(x + w + 6, t); g.lineTo(x + w * .72, t); g.fill();
+        for (let k = 0; k < 2; k++) for (let q = 0; q < 3; q++) if (rnd() < lit) { g.fillStyle = '#ffd98a'; g.beginPath(); g.roundRect(x + w * (.2 + k * .38), t + 14 + q * 34, 13, 19, [6, 6, 0, 0]); g.fill(); }
+        x += w;
+      }
+    };
+    roofs(H * .62, H * .1, '#bd4263', '#a93658', .25); roofs(H * .76, H * .08, '#8a2850', '#762045', .5);
+    for (let i = 0; i < 4; i++) { g.fillStyle = '#3a102833'; g.beginPath(); g.roundRect(this.x0 + i * this.lw + 4, -30, this.lw - 8, this.hitY + 30 + this.R * .75, this.R * .75); g.fill(); }
+    const top = this.cy + this.R * .72, th = Math.max(16, this.R * .42), tw = th * 1.5; // tuiles sous les chats
+    g.fillStyle = '#4a1530'; g.fillRect(0, top, W, H - top);
+    for (let row = Math.ceil((H - top) / th); row >= 0; row--) for (let x = -(row % 2) * tw / 2; x < W; x += tw) {
+      g.fillStyle = ['#a63a3f', '#b5453f', '#9a3340'][(row * 5 + Math.round(x / tw)) % 3 | 0] || '#a63a3f'; g.beginPath(); g.roundRect(x + 1, top + (row - 1) * th, tw - 2, th * 2 - 2, [0, 0, tw / 2, tw / 2]); g.fill();
+    }
+    g.fillStyle = '#d0604a'; g.beginPath(); g.roundRect(-10, top - 7, W + 20, 14, 7); g.fill();
+  }
+  draw(now, dt) {
+    const { g, W, H, R, hitY, dpr } = this, still = calm.matches;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(this.scene, 0, 0); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const live = this.state !== 'idle';
+    let beat = now * 1.6 % 1;
+    if (live && this.spb) beat = (this.time / this.spb % 1 + 1) % 1;
+    else if (live) { beat = 1; for (const n of this.notes) { if (n.t > this.time) break; beat = Math.min(1, (this.time - n.t) * 2.5); } }
+    const pulse = still ? 0 : (1 - beat) ** 2;
+    if (live) for (let i = 0; i < 4; i++) {
+      const x = this.laneX(i); g.lineWidth = 5; g.strokeStyle = '#fff'; g.beginPath(); g.arc(x, hitY, R * .52 + pulse * 3, 0, 7); g.stroke();
+      g.fillStyle = CATS[i][0] + '55'; g.fill();
+    }
+    for (let i = 0; i < 4; i++) this.drawCat(i, now, dt, pulse, live);
+    if (live) {
+      const ap = this.prefs.fall;
+      for (let i = this.notes.length; i--;) {
+        const n = this.notes[i], left = n.t - this.time;
+        if (n.done === 'hit' || left > ap || left < -.45) continue;
+        g.globalAlpha = left < 0 ? Math.max(0, 1 + left / .45) : 1;
+        this.drawFish(this.laneX(n.lane), hitY - left / ap * (hitY + R), n.lane, still ? 0 : now); g.globalAlpha = 1;
+      }
+      const p = Math.max(0, Math.min(1, this.time / this.end)); g.fillStyle = '#3a1028'; g.fillRect(0, 0, W, 6); g.fillStyle = '#ffd23f'; g.fillRect(0, 0, W * p, 6);
+    }
+    for (const d of this.drops) { d.life -= dt * 2.2; d.vy += 420 * dt; d.x += d.vx * dt; d.y += d.vy * dt; if (d.life > 0) { g.fillStyle = d.c; g.beginPath(); g.arc(d.x, d.y, 6 * d.life, 0, 7); g.fill(); } }
+    this.drops = this.drops.filter(d => d.life > 0);
+    g.textAlign = 'center'; g.lineJoin = 'round'; g.font = `800 ${Math.min(24, this.lw * .24)}px "Baloo 2",system-ui`;
+    for (const w of this.words) {
+      w.life -= dt * 1.7; if (w.life <= 0) continue;
+      const x = this.laneX(w.lane), y = hitY - R * .95 - (still ? 0 : (1 - w.life) * 20);
+      g.globalAlpha = Math.min(1, w.life * 2.5); g.strokeStyle = '#3a1028'; g.lineWidth = 6; g.strokeText(WORD[w.j], x, y); g.fillStyle = ['#ffd23f', '#fff', '#ffe3d6', '#ffb1a4'][w.j]; g.fillText(WORD[w.j], x, y); g.globalAlpha = 1;
+    }
+    this.words = this.words.filter(w => w.life > 0);
+  }
+  drawFish(x, y, lane, now) { // tête en bas, queue qui bat
+    const { g } = this, r = this.R * .46, wag = Math.sin(now * 14 + lane) * .28, [col, dark] = CATS[lane];
+    g.save(); g.translate(x, y); g.strokeStyle = '#3a1028'; g.lineWidth = 3; g.lineJoin = 'round';
+    g.save(); g.translate(0, -r * .75); g.rotate(wag); g.fillStyle = dark; g.beginPath(); g.moveTo(0, r * .1); g.lineTo(-r * .62, -r * .75); g.quadraticCurveTo(0, -r * .4, r * .62, -r * .75); g.closePath(); g.fill(); g.stroke(); g.restore();
+    g.fillStyle = col; g.beginPath(); g.moveTo(0, r * 1.05); g.bezierCurveTo(r * 1.05, r * .5, r * .7, -r * .6, 0, -r * .85); g.bezierCurveTo(-r * .7, -r * .6, -r * 1.05, r * .5, 0, r * 1.05); g.fill(); g.stroke();
+    g.lineWidth = 2.5; for (const k of [-.35, -.02]) { g.beginPath(); g.arc(0, r * k - r * .2, r * .34, .5, 2.64); g.stroke(); }
+    for (const s of [-1, 1]) { g.fillStyle = '#fff'; g.beginPath(); g.arc(s * r * .36, r * .42, r * .2, 0, 7); g.fill(); g.fillStyle = '#3a1028'; g.beginPath(); g.arc(s * r * .36, r * .47, r * .1, 0, 7); g.fill(); }
+    g.restore();
+  }
+  drawCat(i, now, dt, pulse, live) {
+    const { g, R } = this, f = this.cats[i], [col, dark] = CATS[i], x = this.laneX(i), ink = '#3a1028', still = calm.matches;
+    f.paw = Math.max(0, f.paw - dt * 6); f.joy = Math.max(0, f.joy - dt * 2.5); f.sad = Math.max(0, f.sad - dt * 1.4);
+    const up = f.paw > 0, sq = pulse * .05 + f.paw * .06;
+    const oval = (cx, cy, a, b, c, rot = 0) => { g.fillStyle = c; g.beginPath(); g.ellipse(cx, cy, a, b, rot, 0, 7); g.fill(); };
+    const tri = (c, ...p) => { g.fillStyle = c; g.strokeStyle = c; g.lineWidth = R * .08; g.lineJoin = 'round'; g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(p[2], p[3]); g.lineTo(p[4], p[5]); g.closePath(); g.fill(); g.stroke(); };
+    g.save(); g.translate(x, this.cy + R * .75); g.scale(1 + sq, 1 - sq); g.translate(0, -R * .75);
+    const sway = still ? 0 : Math.sin(now * 2.2 + i) * R * .12; // queue
+    g.strokeStyle = dark; g.lineCap = 'round'; g.lineWidth = R * .2; g.beginPath(); g.moveTo(R * .4, R * .62); g.bezierCurveTo(R * 1.1, R * .7, R * .75, R * .1, R * .98 + sway, -R * .12); g.stroke();
+    oval(0, R * .38, R * .62, R * .46, dark); oval(-R * .05, R * .36, R * .58, R * .44, col);
+    oval(0, R * .5, R * .36, R * .32, '#fff');
+    for (const s of [-1, 1]) oval(s * R * .3, R * .76, R * .24, R * .13, '#fff');
+    for (const s of [-1, 1]) { tri(s < 0 ? col : dark, s * R * .7, -R * .4, s * R * .64, -R * 1.06, s * R * .16, -R * .78); tri('#ffb3bd', s * R * .56, -R * .6, s * R * .56, -R * .9, s * R * .34, -R * .76); }
+    oval(0, -R * .28, R * .8, R * .6, dark); g.save(); g.beginPath(); g.ellipse(0, -R * .28, R * .8, R * .6, 0, 0, 7); g.clip(); oval(-R * .07, -R * .33, R * .8, R * .6, col);
+    g.strokeStyle = dark; g.lineWidth = R * .09; for (const k of [-.18, 0, .18]) { g.beginPath(); g.moveTo(R * k, -R * .95); g.lineTo(R * k * .8, -R * (k ? .7 : .62)); g.stroke(); } g.restore();
+    oval(-R * .14, -R * .08, R * .2, R * .15, '#fff'); oval(R * .14, -R * .08, R * .2, R * .15, '#fff');
+    g.strokeStyle = ink; g.lineWidth = R * .035; for (const s of [-1, 1]) for (const k of [-1, 1]) { g.beginPath(); g.moveTo(s * R * .42, -R * .1 + k * R * .04); g.lineTo(s * R * .86, -R * .12 + k * R * .1); g.stroke(); }
+    for (const s of [-1, 1]) {
+      const ex = s * R * .36, ey = -R * .38;
+      if (f.joy > .3) { g.lineWidth = R * .08; g.beginPath(); g.arc(ex, ey + R * .07, R * .14, 3.4, 6.02); g.stroke(); }
+      else { oval(ex, ey, R * .17, R * .19, '#fff'); oval(ex, ey - (live ? R * .05 : 0), R * .09, R * .13, ink); }
+    }
+    tri('#e0486e', -R * .06, -R * .2, R * .06, -R * .2, 0, -R * .13);
+    g.strokeStyle = ink; g.lineWidth = R * .05;
+    if (up) oval(0, R * .02, R * .13, R * .13, '#8c1f3c');
+    else { g.beginPath(); if (f.sad > 0) g.arc(0, R * .1, R * .13, 3.7, 5.72); else { g.arc(-R * .09, -R * .08, R * .09, .1, 2.8); g.moveTo(R * .18, -R * .07); g.arc(R * .09, -R * .08, R * .09, .1, 2.8); } g.stroke(); }
+    if (live && hasKeys.matches) { g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 ${R * .42}px "Baloo 2",system-ui`; g.fillText('DFJK'[i], 0, R * .5); g.textBaseline = 'alphabetic'; }
+    g.restore();
+    if (up) { // la patte attrape le poisson
+      const sx = x - R * .5, sy = this.cy + R * .3, k = Math.min(1, f.paw * 1.6), ty = live ? this.hitY : this.cy - R * 1.6, px = sx + (x - sx) * k, py = sy + (ty - sy) * k;
+      for (const [w, c] of [[.36, ink], [.27, col]]) { g.strokeStyle = c; g.lineCap = 'round'; g.lineWidth = R * w; g.beginPath(); g.moveTo(sx, sy); g.quadraticCurveTo(sx - R * .3, (sy + py) / 2, px, py); g.stroke(); }
+      oval(px, py, R * .31, R * .29, ink); oval(px, py, R * .27, R * .25, '#fff'); oval(px, py + R * .07, R * .11, R * .085, '#ff8fa8');
+      for (const t of [-1, 0, 1]) oval(px + t * R * .13, py - R * (t ? .07 : .12), R * .05, R * .06, '#ff8fa8');
+    }
+  }
+}
+const game = new Game();
+
+/* ---------- Interface React ---------- */
+if (window.React && window.ReactDOM && window.htm) {
+  const { useState, useEffect, useRef } = React, html = htm.bind(React.createElement);
+  const STORE = 'mare-en-rythme';
+  const load = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } };
+  const fmt = n => n.toLocaleString('fr-FR');
+  const FALLS = [[2.4, 'Lente'], [1.7, 'Moyenne'], [1.1, 'Rapide']];
+
+  const Seg = ({ label, items, value, onPick }) => html`<div class="seg" role="group" aria-label=${label}>
+    ${items.map(([v, n]) => html`<button key=${v} aria-pressed=${v === value} onClick=${() => onPick(v)}>${n}</button>`)}</div>`;
+
+  function Menu({ save, set, onPlay, own, busy, error, onFile }) {
+    const [tested, setTested] = useState(false);
+    const secs = s => { const c = buildChart(s, save.level); return Math.round(c.end); };
+    return html`<div class="veil menu"><main class="panel">
+      <div><h1>Les chats en rythme</h1>
+      <p>Tape sur le chat quand le poisson entre dans son cercle.${hasKeys.matches ? ' Au clavier : D, F, J, K.' : ''}</p></div>
+      <div class="songs" role="group" aria-label="Morceau">${SONGS.map(s => {
+        const b = save.best[s.id + '-' + save.level];
+        return html`<button key=${s.id} aria-pressed=${s.id === save.song || (save.song === 'perso' && !own && s === SONGS[0])} onClick=${() => set({ song: s.id })}>${s.name}<small>${b ? 'Record ' + fmt(b) : secs(s) + ' secondes'}</small></button>`;
+      })}
+        <label class=${'own' + (save.song === 'perso' && own ? ' on' : '')} for="file">${busy ? 'Écoute du morceau…' : own ? own.name : 'Jouer sur ma musique'}
+          <small>${own ? 'Toucher pour choisir un autre fichier' : 'Choisis un MP3, il reste sur ton appareil'}</small>
+          <input id="file" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac" disabled=${busy} onClick=${e => { e.target.value = ''; }} onChange=${e => e.target.files[0] && onFile(e.target.files[0])} /></label></div>
+      ${error && html`<p role="alert">${error}</p>`}
+      <${Seg} label="Niveau" items=${Object.entries(LEVELS).map(([k, l]) => [k, l.name])} value=${save.level} onPick=${level => set({ level })} />
+      <button class="go" disabled=${busy} onClick=${onPlay}>Jouer</button>
+      <button class="alt" onClick=${() => { audio.test(); setTested(true); }}>Tester le son</button>
+      ${tested && html`<p class="note" role="status">Tu dois entendre deux miaous. Sinon, monte le volume du téléphone pendant qu'ils jouent, désactive le mode silencieux et vérifie qu'aucun casque Bluetooth n'est connecté.</p>`}
+      <details><summary>Réglages</summary>
+        <label for="vol">Volume : ${Math.round(save.volume * 100)} %<input id="vol" type="range" min="0" max="1" step=".05" value=${save.volume} onChange=${e => set({ volume: +e.target.value })} /></label>
+        <p>Vitesse des poissons</p><${Seg} label="Vitesse des poissons" items=${FALLS} value=${save.fall} onPick=${fall => set({ fall })} />
+        <label for="off" style=${{ marginTop: 10 }}>Décalage du son : ${save.offset} ms<input id="off" type="range" min="-100" max="350" step="5" value=${save.offset} onChange=${e => set({ offset: +e.target.value })} /></label>
+        <p class="note">Augmente le décalage si tu joues avec un casque Bluetooth.</p>
+      </details>
+    </main></div>`;
+  }
+
+  const Star = ({ on }) => html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3 6.6 7.1.8-5.300 4.800 1.500 7L12 17.600 5.700 21.200l1.500-7L1.900 9.400 9 8.600z" fill=${on ? '#ffd23f' : '#fde3e6'} stroke="#3a1028" stroke-width="1.200" stroke-linejoin="round" /></svg>`;
+
+  function Result({ r, song, level, record, offset, onFix, onAgain, onMenu }) {
+    const off = Math.abs(r.lag) >= 25 && r.heard >= 10;
+    return html`<div class="veil"><main class="panel end">
+      <h2>${['Encore un essai !', 'Bien joué !', 'Très bien joué !', 'Superbe !'][r.stars]}</h2>
+      <p>${song.name}, niveau ${LEVELS[level].name.toLowerCase()}</p>
+      <div class="stars" role="img" aria-label=${r.stars + ' étoiles sur 3'}>${[1, 2, 3].map(i => html`<${Star} key=${i} on=${r.stars >= i} />`)}</div>
+      <div><p class="score">${fmt(r.score)}</p><p>${record ? 'Nouveau record !' : 'points'}</p></div>
+      <div class="tally">${WORD.map((w, i) => html`<div key=${w}><b>${r.tally[i]}</b>${w}</div>`)}</div>
+      <p>Meilleur combo : ${r.best} sur ${r.total}</p>
+      ${off && html`<div><p class="note">Tu tapes en moyenne ${Math.abs(r.lag)} ms trop ${r.lag > 0 ? 'tard' : 'tôt'}.</p>
+        <button class="alt" onClick=${onFix}>Régler le décalage pour moi</button></div>`}
+      <button class="go" onClick=${onAgain}>Rejouer</button>
+      <button class="alt" onClick=${onMenu}>Changer de morceau</button>
+    </main></div>`;
+  }
+
+  function App() {
+    const cv = useRef(null), timer = useRef(0);
+    const [save, setSave] = useState(() => ({ song: 'disco', level: 'normal', volume: .8, offset: 0, fall: 1.7, best: {}, ...load() }));
+    const [screen, setScreen] = useState('menu'), [hud, setHud] = useState({ score: 0, combo: 0, mult: 1 });
+    const [result, setResult] = useState(null), [count, setCount] = useState(0);
+    const set = p => setSave(s => ({ ...s, ...p })), [own, setOwn] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
+    const song = save.song === 'perso' && own ? own : SONGS.find(s => s.id === save.song) || SONGS[0];
+    const pickFile = async file => {
+      setBusy(true); setError('');
+      try {
+        if (file.size > 60e6) throw new Error('Ce fichier est trop gros. Choisis un morceau de moins de 60 Mo.');
+        audio.init();
+        const data = await file.arrayBuffer();
+        const buf = await audio.ctx.decodeAudioData(data).catch(() => { throw new Error("Ce fichier audio n'a pas pu être lu. Essaie un MP3 ou un WAV."); });
+        if (buf.duration > 600) throw new Error('Ce morceau dure plus de 10 minutes. Choisis-en un plus court.');
+        const hits = findHits(buf);
+        if (hits.length < 10) throw new Error("Je n'ai pas trouvé de rythme assez net dans ce fichier. Essaies-en un autre.");
+        setOwn({ id: 'perso:' + file.name, name: file.name.replace(/\.[^.]+$/, ''), buf, hits }); set({ song: 'perso' });
+      } catch (e) { setError(e.message); }
+      setBusy(false);
+    };
+
+    useEffect(() => { try { localStorage.setItem(STORE, JSON.stringify(save)); } catch {} audio.setVolume(save.volume); }, [save]);
+    useEffect(() => game.attach(cv.current), []);
+
+    const play = () => { clearInterval(timer.current); timer.current = 0; setCount(0); setScreen('play'); game.start(song, save.level, { offset: save.offset, fall: save.fall }); };
+    const menu = () => { clearInterval(timer.current); timer.current = 0; setCount(0); game.stop(); setScreen('menu'); };
+    const pause = () => {
+      if (game.state !== 'play' && !timer.current) return;
+      clearInterval(timer.current); timer.current = 0; setCount(0); game.pause(); setScreen('pause');
+    };
+    const resume = () => {
+      let n = 3; setScreen('play'); setCount(n);
+      timer.current = setInterval(() => { setCount(--n); if (!n) { clearInterval(timer.current); timer.current = 0; game.resume(); } }, 600);
+    };
+    game.onHud = setHud;
+    game.onEnd = r => {
+      const k = song.id + '-' + save.level, record = r.score > (save.best[k] || 0);
+      if (record) set({ best: { ...save.best, [k]: r.score } });
+      setResult({ r, record, fixed: false }); setScreen('end');
+    };
+
+    useEffect(() => {
+      const key = e => {
+        if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.code in KEYS) game.tap(KEYS[e.code], e.timeStamp);
+        else if (e.code === 'Escape') { if (screen === 'play') pause(); else if (screen === 'pause') resume(); }
+      };
+      const hide = () => { if (document.hidden && screen === 'play') pause(); };
+      addEventListener('keydown', key); document.addEventListener('visibilitychange', hide); addEventListener('blur', hide);
+      return () => { removeEventListener('keydown', key); document.removeEventListener('visibilitychange', hide); removeEventListener('blur', hide); };
+    }, [screen]);
+
+    const touch = e => { // plusieurs doigts à la fois : un évènement par doigt
+      const lane = Math.floor((e.clientX - game.x0) / game.lw);
+      if (lane >= 0 && lane < 4) game.tap(lane, e.timeStamp);
+    };
+    return html`<${React.Fragment}>
+      <canvas ref=${cv} onPointerDown=${touch} onContextMenu=${e => e.preventDefault()} aria-label="Toit avec quatre chats à toucher en rythme" />
+      ${screen === 'play' && html`<div class="hud"><div><b>${fmt(hud.score)}</b>points</div>
+        <div class="combo">${hud.combo > 2 && html`<b>${hud.combo}</b>combo${hud.mult > 1 ? ', score ×' + hud.mult : ''}`}</div>
+        <button onClick=${pause}>Pause</button></div>`}
+      ${count > 0 && html`<div class="count">${count}</div>`}
+      ${screen === 'menu' && html`<${Menu} own=${own} busy=${busy} error=${error} onFile=${pickFile} save=${save} set=${set} onPlay=${play} />`}
+      ${screen === 'pause' && html`<div class="veil"><main class="panel end"><h2>Pause</h2><button class="go" onClick=${resume}>Reprendre</button>
+        <div class="two"><button class="alt" onClick=${play}>Recommencer</button><button class="alt" onClick=${menu}>Quitter</button></div></main></div>`}
+      ${screen === 'end' && html`<${Result} r=${result.fixed ? { ...result.r, lag: 0 } : result.r} record=${result.record} song=${song} level=${save.level}
+        onFix=${() => { set({ offset: Math.max(-100, Math.min(350, Math.round((save.offset + result.r.lag) / 5) * 5)) }); setResult({ ...result, fixed: true }); }}
+        onAgain=${play} onMenu=${menu} />`}
+    <//>`;
+  }
+  ReactDOM.createRoot(document.getElementById('root')).render(html`<${App} />`);
+}
+</script>
+</body>
+</html>
